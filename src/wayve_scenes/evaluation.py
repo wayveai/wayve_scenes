@@ -45,6 +45,10 @@ def check_valid_image(path: str) -> bool:
 
 
 def evaluate_submission(dir_pred, dir_target, scene_list=None, use_masks=True):
+    """Score a submission, using None for FID when a scene split has no valid image pairs.
+
+    Dataset FID is only available when every evaluated scene has a FID for that split.
+    """
     
     # Init the metrics dicts. The dict structure will follow the directory structure of the unpacked zip files
     metrics_dict_all = {}
@@ -140,22 +144,25 @@ def evaluate_submission(dir_pred, dir_target, scene_list=None, use_masks=True):
             metrics_dict_test[scene][metric] = mean_metric_value_test_cams
         
         # Calculate FID for the scene
-        fid_scene_train = get_fid_metric(imfiles_pred_list_train, 
-                                         imfiles_target_list_train)
-        fid_scene_test = get_fid_metric(imfiles_pred_list_test, 
-                                        imfiles_target_list_test)
-        fid_scene_all = get_fid_metric(imfiles_pred_list_train + imfiles_pred_list_test, 
-                                       imfiles_target_list_train + imfiles_target_list_test)
-        
-        metrics_dict_all[scene]["fid"] = fid_scene_all
-        metrics_dict_test[scene]["fid"] = fid_scene_test
-        metrics_dict_train[scene]["fid"] = fid_scene_train
+        for metrics, predictions, targets in (
+            (metrics_dict_train, imfiles_pred_list_train, imfiles_target_list_train),
+            (metrics_dict_test, imfiles_pred_list_test, imfiles_target_list_test),
+            (
+                metrics_dict_all,
+                imfiles_pred_list_train + imfiles_pred_list_test,
+                imfiles_target_list_train + imfiles_target_list_test,
+            ),
+        ):
+            metrics[scene]["fid"] = get_fid_metric(predictions, targets) if predictions else None
         
     # Get metrics for the whole dataset    
-    for metric in all_image_evaluation_metrics:
-        metrics_dict_all[metric] = np.mean([metrics_dict_all[scene][metric] for scene in scene_list])
-        metrics_dict_train[metric] = np.mean([metrics_dict_train[scene][metric] for scene in scene_list])
-        metrics_dict_test[metric] = np.mean([metrics_dict_test[scene][metric] for scene in scene_list])
+    for metrics in (metrics_dict_all, metrics_dict_train, metrics_dict_test):
+        for metric in all_image_evaluation_metrics:
+            values = [metrics[scene][metric] for scene in scene_list]
+            if metric == "fid" and (not values or any(value is None for value in values)):
+                metrics[metric] = None
+            else:
+                metrics[metric] = np.mean(values)
             
     return metrics_dict_all, metrics_dict_train, metrics_dict_test
 
