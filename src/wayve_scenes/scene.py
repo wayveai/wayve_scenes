@@ -16,6 +16,7 @@ from pytorch3d.transforms import Transform3d as TorchTransform3D
 from pytorch3d.vis.plotly_vis import plot_scene, get_camera_wireframe
 from pytorch3d.renderer import FoVPerspectiveCameras
 
+from wayve_scenes.utils.colmap_points import get_points_camera_from_colmap_image
 from wayve_scenes.utils.poses import opencv_point_to_wayve_point, opencv_pose_to_wayve_pose, set_layout
 import wayve_scenes.utils.transmat as transmat 
 import wayve_scenes.utils.intrmat as intrmat 
@@ -214,27 +215,3 @@ class WayveScene():
                 
         video_writer.release()
         print("Done rendering camera video")
-            
-
-def get_points_camera_from_colmap_image(img: pycolmap.Image, reconstruction: pycolmap.Reconstruction) -> torch.Tensor:
-    p2ds = img.get_valid_points2D()
-    if len(p2ds) == 0:
-        return torch.zeros((1, 0, 3), dtype=torch.float32)
-
-    xyz_world = np.array([reconstruction.points3D[p2d.point3D_id].xyz for p2d in p2ds])
-
-    # COLMAP OpenCV convention: z is always positive
-    xyz = (img.rotation_matrix() @ xyz_world.T) + img.tvec[:, None]
-
-    # Mean reprojection error in image space
-    errors = np.array([reconstruction.points3D[p2d.point3D_id].error for p2d in p2ds])
-
-    # Number of frames in which each frame is visible
-    n_visible = np.array([reconstruction.points3D[p2d.point3D_id].track.length() for p2d in p2ds])
-
-    idx = np.where(
-        (errors <= 2.0)  # Ignore points with reprojection greater than 2 px
-        & (n_visible >= 3)  # Only consider points that are visible in more than 3 images
-    )[0]
-    cam_coords = torch.from_numpy(xyz[:, idx]).float()
-    return cam_coords.T.unsqueeze(0)
